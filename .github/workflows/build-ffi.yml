@@ -1,0 +1,186 @@
+name: Build EasyTier FFI
+
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: "EasyTier tag/ref，例如 v2.7.1"
+        required: true
+        default: "v2.7.1"
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-ffi-${{ inputs.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: Build FFI ${{ matrix.abi }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - abi: arm64-v8a
+            target: aarch64-linux-android
+            arch_include: aarch64-linux-android
+          - abi: armeabi-v7a
+            target: armv7-linux-androideabi
+            arch_include: armv7a-linux-androideabi
+          - abi: x86_64
+            target: x86_64-linux-android
+            arch_include: x86_64-linux-android
+
+    steps:
+      - name: Checkout EasyTier
+        uses: actions/checkout@v4
+        with:
+          repository: EasyTier/EasyTier
+          ref: ${{ inputs.ref }}
+          path: easytier-src
+          submodules: recursive
+
+      - name: Install Android NDK
+        run: |
+          SDK_ROOT="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-/usr/local/lib/android/sdk}}"
+          SDKMANAGER="$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager"
+          if [ ! -x "$SDKMANAGER" ]; then
+            SDKMANAGER="$(command -v sdkmanager)"
+          fi
+          yes | "$SDKMANAGER" --licenses > /dev/null 2>&1 || true
+          "$SDKMANAGER" --install "ndk;27.2.12479018"
+          echo "ANDROID_NDK_HOME=$SDK_ROOT/ndk/27.2.12479018" >> "$GITHUB_ENV"
+
+      - name: Setup protoc
+        uses: arduino/setup-protoc@v3
+        with:
+          version: "29.3"
+          repo-token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Install libclang
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libclang-dev
+          LIBCLANG_PATH="$(dirname "$(find /usr/lib -name 'libclang.so*' | head -n 1)")"
+          echo "LIBCLANG_PATH=$LIBCLANG_PATH" >> "$GITHUB_ENV"
+
+      - name: Setup Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+
+      - name: Install cargo-ndk
+        uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-ndk
+
+      - name: Cache Rust build
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: easytier-src -> target
+          key: ffi-${{ inputs.ref }}-${{ matrix.abi }}
+
+      - name: Build FFI library
+        working-directory: easytier-src
+        env:
+          RUSTUP_TOOLCHAIN: stable
+        run: |
+          set -euo pipefail
+          NDK="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64"
+          SYSROOT="$NDK/sysroot"
+          CLANG_INC="$(find "$NDK/lib/clang" -maxdepth 2 -type d -name include | head -n 1)"
+          TARGET="${{ matrix.target }}"
+          ARCH_INC="$SYSROOT/usr/include/${{ matrix.arch_include }}"
+          ARGS="--sysroot=$SYSROOT -isystem $CLANG_INC -isystem $SYSROOT/usr/include -isystem $ARCH_INC"
+          env "BINDGEN_EXTRA_CLANG_ARGS_${TARGET}=$ARGS" \
+              "BINDGEN_EXTRA_CLANG_ARGS_${TARGET//-/_}=$ARGS" \
+              cargo ndk -t "${{ matrix.abi }}" -o out build --release -p easytier-ffi
+
+      - name: Verify 16 KB page alignment
+        working-directory: easytier-src
+        run: |
+          readelf -l "out/${{ matrix.abi }}/libeasytier_ffi.so" | grep LOAD
+
+      - name: Upload FFI library
+        uses: actions/upload-artifact@v4
+        with:
+          name: ffi-${{ matrix.abi }}
+          path: easytier-src/out/${{ matrix.abi }}/libeasytier_ffi.so
+          if-no-files-found: error
+
+  release:
+    name: Publish FFI release
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+
+      - name: Resolve release tag
+        id: meta
+        env:
+          REF: ${{ inputs.ref }}
+        run: echo "safe_ref=${REF//\//-}" >> "$GITHUB_OUTPUT"
+
+      - name: Prepare release files
+        env:
+          REF: ${{ inputs.ref }}
+          SAFE_REF: ${{ steps.meta.outputs.safe_ref }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          mkdir -p release
+          for dir in artifacts/ffi-*; do
+            abi="${dir##*/ffi-}"
+            src="$dir/libeasytier_ffi.so"
+            test -f "$src"
+            cp "$src" "release/libeasytier_ffi-${abi}-${SAFE_REF}.so"
+          done
+          cd release
+          sha256sum *.so > SHA256SUMS.txt
+          python3 - <<'PY'
+          import hashlib
+          import json
+          import os
+
+          ref = os.environ["REF"]
+          safe_ref = os.environ["SAFE_REF"]
+          repo = os.environ["REPO"]
+          abis = ["arm64-v8a", "armeabi-v7a", "x86_64"]
+          assets = {}
+          for abi in abis:
+              name = f"libeasytier_ffi-{abi}-{safe_ref}.so"
+              if not os.path.exists(name):
+                  continue
+              data = open(name, "rb").read()
+              assets[abi] = {
+                  "url": f"https://github.com/{repo}/releases/download/ffi-{safe_ref}/{name}",
+                  "sha256": hashlib.sha256(data).hexdigest(),
+                  "size": len(data),
+              }
+          manifest = {
+              "version": ref,
+              "kind": "ffi",
+              "repository": repo,
+              "assets": assets,
+          }
+          with open("manifest.json", "w", encoding="utf-8") as f:
+              json.dump(manifest, f, ensure_ascii=False, indent=2)
+          PY
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ffi-${{ steps.meta.outputs.safe_ref }}
+          name: EasyTier FFI ${{ inputs.ref }}
+          files: release/*
+          fail_on_unmatched_files: true
+          generate_release_notes: false

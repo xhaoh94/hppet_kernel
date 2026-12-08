@@ -1,0 +1,57 @@
+# hppet_kernel
+
+hppet 的 EasyTier 内核构建仓库。
+
+本仓库只负责编译 **EasyTier FFI 动态库**（`libeasytier_ffi.so`），不包含 hppet 应用源码。Android JNI 内核仍由 [xhaoh94/hppet](https://github.com/xhaoh94/hppet) 的 `build-kernel.yml` 构建。
+
+## 触发构建
+
+1. 打开 **Actions → Build EasyTier FFI → Run workflow**
+2. 填入 EasyTier 的 tag，例如 `v2.7.1`
+3. 构建完成后会自动创建 `ffi-<tag>` Release
+
+当前矩阵：
+
+- `arm64-v8a`
+- `armeabi-v7a`
+- `x86_64`
+
+## Release 产物
+
+以 `ffi-v2.7.1` 为例，包含：
+
+```text
+libeasytier_ffi-arm64-v8a-v2.7.1.so
+libeasytier_ffi-armeabi-v7a-v2.7.1.so
+libeasytier_ffi-x86_64-v2.7.1.so
+SHA256SUMS.txt
+manifest.json
+```
+
+`manifest.json` 提供每个 ABI 的下载地址、SHA-256 和文件大小：
+
+```json
+{
+  "version": "v2.7.1",
+  "kind": "ffi",
+  "repository": "xhaoh94/hppet_kernel",
+  "assets": {
+    "arm64-v8a": {
+      "url": "https://github.com/xhaoh94/hppet_kernel/releases/download/ffi-v2.7.1/libeasytier_ffi-arm64-v8a-v2.7.1.so",
+      "sha256": "...",
+      "size": 12345678
+    }
+  }
+}
+```
+
+## 说明
+
+- FFI 源码来自 [EasyTier/EasyTier](https://github.com/EasyTier/EasyTier) 的 `easytier-contrib/easytier-ffi`
+- 构建使用 NDK 27.2.12479018，目标为 Android
+- 产物为 LGPL-3.0 许可，详见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)
+- 构建产物仅供 hppet 及兼容的 EasyTier FFI 调用方使用
+
+## License
+
+本仓库的构建脚本使用 MIT 许可证，详见 [LICENSE](LICENSE)。EasyTier 及其 FFI 动态库遵循 LGPL-3.0。
