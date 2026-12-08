@@ -51,6 +51,7 @@ manifest.json
 - 构建使用 NDK 27.2.12479018，目标为 Android
 - 产物为 LGPL-3.0 许可，详见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)
 - 构建产物仅供 hppet 及兼容的 EasyTier FFI 调用方使用
+- hppet App 的 v2.6.x JNI 会在自己的构建流程中静态链接 FFI，不依赖本仓库的运行时 sidecar
 
 ## License
 
