@@ -2,13 +2,26 @@
 
 hppet 的 EasyTier 内核构建仓库。
 
-本仓库只负责编译 **EasyTier FFI 动态库**（`libeasytier_ffi.so`），不包含 hppet 应用源码。Android JNI 内核仍由 [xhaoh94/hppet](https://github.com/xhaoh94/hppet) 的 `build-kernel.yml` 构建。
+本仓库负责编译 **EasyTier FFI 动态库**（`libeasytier_ffi.so`）和 **Android JNI 动态库**（`libeasytier_android_jni.so`），不包含 hppet 应用源码。
 
-## 触发构建
+- FFI：`.github/workflows/build-ffi.yml`，发布 `ffi-<tag>` Release
+- Android JNI：`.github/workflows/build-jni.yml`，发布 `kernel-<tag>` Release
+
+hppet 的 Android 客户端从本仓库的 `kernel-*` Release 下载内核。
+
+## 触发 FFI 构建
 
 1. 打开 **Actions → Build EasyTier FFI → Run workflow**
 2. 填入 EasyTier 的 tag，例如 `v2.7.1`
 3. 构建完成后会自动创建 `ffi-<tag>` Release
+
+## 触发 Android JNI 构建
+
+1. 打开 **Actions → Build EasyTier JNI → Run workflow**
+2. 填入 EasyTier 的 tag，例如 `v2.7.1`
+3. 构建完成后会自动创建 `kernel-<tag>` Release
+
+Android JNI 对 EasyTier 2.6.x 会在构建时静态合并 FFI，因此运行时不需要额外的 FFI sidecar；v2.7.x 仍使用对应的 JNI 构建。
 
 当前矩阵：
 
@@ -17,6 +30,8 @@ hppet 的 EasyTier 内核构建仓库。
 - `x86_64`
 
 ## Release 产物
+
+### FFI
 
 以 `ffi-v2.7.1` 为例，包含：
 
@@ -45,9 +60,23 @@ manifest.json
 }
 ```
 
+### Android JNI
+
+以 `kernel-v2.7.1` 为例，包含：
+
+```text
+libeasytier_android_jni-arm64-v8a-v2.7.1.so
+libeasytier_android_jni-armeabi-v7a-v2.7.1.so
+libeasytier_android_jni-x86_64-v2.7.1.so
+SHA256SUMS.txt
+manifest.json
+```
+
+`manifest.json` 中的下载地址指向本仓库的 `kernel-v2.7.1` Release。
+
 ## 说明
 
-- FFI 源码来自 [EasyTier/EasyTier](https://github.com/EasyTier/EasyTier) 的 `easytier-contrib/easytier-ffi`
+- FFI/JNI 源码来自 [EasyTier/EasyTier](https://github.com/EasyTier/EasyTier) 的 `easytier-contrib/easytier-ffi` 和 `easytier-contrib/easytier-android-jni`
 - 构建使用 NDK 27.2.12479018，目标为 Android
 - 产物为 LGPL-3.0 许可，详见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)
 - 构建产物仅供 hppet 及兼容的 EasyTier FFI 调用方使用
