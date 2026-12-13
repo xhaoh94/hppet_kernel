@@ -38,6 +38,11 @@ jobs:
             arch_include: x86_64-linux-android
 
     steps:
+      - name: Checkout hppet_kernel
+        uses: actions/checkout@v4
+        with:
+          path: hppet-kernel-src
+
       - name: Checkout EasyTier
         uses: actions/checkout@v4
         with:
@@ -88,6 +93,10 @@ jobs:
           jni_lib.write_text(text, encoding="utf-8")
           PY
           grep -n "crate-type\|easytier-ffi" easytier-contrib/easytier-ffi/Cargo.toml easytier-contrib/easytier-android-jni/Cargo.toml
+
+      - name: Patch instance event callback
+        if: ${{ !startsWith(inputs.ref, 'v2.6.') }}
+        run: python3 hppet-kernel-src/patches/apply_instance_events.py easytier-src
 
       - name: Install Android NDK
         run: |

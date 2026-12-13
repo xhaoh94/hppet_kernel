@@ -23,6 +23,20 @@ hppet 的 Android 客户端从本仓库的 `kernel-*` Release 下载内核。
 
 Android JNI 对 EasyTier 2.6.x 会在构建时静态合并 FFI，因此运行时不需要额外的 FFI sidecar；v2.7.x 仍使用对应的 JNI 构建。
 
+## 实例事件回调补丁
+
+`build-jni.yml` / `build-ffi.yml` 在构建 v2.7+ 内核时会先运行
+`patches/apply_instance_events.py`，对官方
+`easytier-contrib/easytier-ffi` 和 `easytier-contrib/easytier-android-jni` 源码打一个小补丁：
+
+- FFI 新增 `set_instance_event_callback` / `subscribe_instance_events`；
+- JNI 新增 `EasyTierJNI.setInstanceEventCallback` / `subscribeInstanceEvents`；
+- 把 `GlobalCtxEvent` 里的 `ProxyCidrsUpdated`、`DhcpIpv4Changed`、`PeerAdded/Removed`
+  等事件转发给 App。
+
+不修改 EasyTier 核心 crate，只使用它公开的 `subscribe_native_instance_event` API。
+v2.6.x 没有这些事件 API，构建时跳过补丁，App 自动回退到轮询。
+
 当前矩阵：
 
 - `arm64-v8a`
